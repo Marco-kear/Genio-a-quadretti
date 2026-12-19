@@ -1530,7 +1530,7 @@ function flash(el,cls){el.classList.remove(cls);void el.offsetWidth;el.classList
 
 /* ---------- stato ---------- */
 const KEY='genio-quadretti-v1';let PID=1;const pkey=i=>i>1?KEY+'.p'+i:KEY;
-const blank=()=>({v:1,m:2,t:0,name:'',hl:'y',xp:0,sound:true,best:0,streak:0,lastDay:'',daily:{day:'',done:[null,null,null],bonus:false},camp:{},gl:{},badges:{},exam:null,examL:null,legend:false,plays:0,s3:0,seen:[],cls:1,exams:{},dipl:null,know:{},err:{},mara:0,lez:{},alb:{},packs:2,dup:0,ai:0,days:{},mis:{day:'',ids:[],done:[]},torre:{best:0,cp:0}});
+const blank=()=>({v:1,m:2,t:0,name:'',hl:'y',xp:0,sound:true,best:0,streak:0,lastDay:'',daily:{day:'',done:[null,null,null],bonus:false},camp:{},gl:{},badges:{},exam:null,examL:null,legend:false,plays:0,s3:0,seen:[],cls:1,exams:{},dipl:null,know:{},err:{},mara:0,lez:{},alb:{},packs:2,dup:0,ai:0,days:{},mis:{day:'',ids:[],done:[]},torre:{best:0,cp:0},fail:{},failN:0});
 /* prima edizione: 6 capitoli da 8 prove. I progressi salvati allora diventano prove delle nuove classi (stesso gioco, stesso livello). */
 const OLDCAMP=['seq1,intr1,matr2,sill2,seq3,intr3,matr4,sill4','grid1,eco1,chimp2,stroop2,grid3,eco3,chimp4,stroop4','calc1,simb1,chain2,calc3,simb3,chain3,calc4,simb5','rot1,mirr1,robot1,mirr2,rot3,robot2,mirr4,robot3','ana1,cifr1,enig1,ana2,cifr2,enig3,ana4,cifr4','code1,hanoi1,luci2,trav2,sudo2,hanoi3,code3,luci4'].map(r=>r.split(','));
 function migrate(){
@@ -1540,7 +1540,7 @@ function migrate(){
   S.camp=nc;S.cls=Math.max(S.cls||1,S.examL?8:S.exam?4:1);S.m=2;
 }
 let S=blank();
-function adopt(j){if(j&&j.v===1){S=Object.assign(blank(),j,{m:j.m||1});if(!S.daily||!Array.isArray(S.daily.done))S.daily=blank().daily;['camp','gl','badges','exams','know','err','lez','alb','days'].forEach(k=>{if(!S[k]||typeof S[k]!=='object')S[k]={}});if(!S.mis||!Array.isArray(S.mis.ids)||!Array.isArray(S.mis.done))S.mis=blank().mis;if(!S.torre||typeof S.torre!=='object')S.torre=blank().torre;migrate();return true}return false}
+function adopt(j){if(j&&j.v===1){S=Object.assign(blank(),j,{m:j.m||1});if(!S.daily||!Array.isArray(S.daily.done))S.daily=blank().daily;['camp','gl','badges','exams','know','err','lez','alb','days','fail'].forEach(k=>{if(!S[k]||typeof S[k]!=='object')S[k]={}});if(!S.mis||!Array.isArray(S.mis.ids)||!Array.isArray(S.mis.done))S.mis=blank().mis;if(!S.torre||typeof S.torre!=='object')S.torre=blank().torre;migrate();return true}return false}
 function loadLocal(){try{adopt(JSON.parse(localStorage.getItem(pkey(PID))||'null'))}catch(e){}}
 function saveLocal(){try{localStorage.setItem(pkey(PID),JSON.stringify(S))}catch(e){}}
 function save(){S.t=Date.now();saveLocal();cloudPush()}
@@ -2671,7 +2671,10 @@ const allStars=()=>{let t=0;for(let c=1;c<=NCLS;c++)t+=cTot(c);return t};
 const allPassed=()=>{let t=0;for(let c=1;c<=NCLS;c++)t+=cPassed(c);return t};
 const curC=()=>Math.max(1,Math.min(S.cls||1,NCLS));
 const examReady=c=>cPassed(c)>=needEx(c);
-function nextProva(c){const nw=newIn(c).find(g=>!cStars(c,g.id));if(nw)return nw.id;const lists=AREAS.map(a=>gamesIn(c,a.id));for(let i=0;i<30;i++)for(const l of lists)if(l[i]&&!cStars(c,l[i].id))return l[i].id;return null}
+/* prima le prove mai tentate; quelle non superate tornano solo dopo, a partire da quella lasciata da più tempo (così una prova difficile non blocca il percorso) */
+function nextProva(c){const open=g=>!cStars(c,g.id),fresh=g=>open(g)&&!S.fail[ck(c,g.id)];
+  const nw=newIn(c).find(fresh);if(nw)return nw.id;const lists=AREAS.map(a=>gamesIn(c,a.id));for(let i=0;i<30;i++)for(const l of lists)if(l[i]&&fresh(l[i]))return l[i].id;
+  let best=null;for(const g of clsGames(c))if(open(g)&&(!best||S.fail[ck(c,g.id)]<S.fail[ck(c,best.id)]))best=g;return best?best.id:null}
 const listNames=gs=>gs.map(g=>g.name).join(', ');
 const gameIco=id=>{const g=GAMES[id],k=g.ico||id;return ICO[k]?ico(k):h('span',{class:'i sym'},g.sym||'?')};
 const fmtDate=s=>{if(!s)return'';const p=s.split('-');return new Date(+p[0],p[1]-1,+p[2]).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})};
@@ -2883,7 +2886,8 @@ function finish(id,d,mode,stars,msg){
   st.plays++;S.plays++;if(stars===3)S.s3++;const dy=day();dy.g++;if(stars===3)dy.s3++;dy.ar[GAMES[id].area]=(dy.ar[GAMES[id].area]||0)+1;
   let xp=stars*(8+2*d);
   if(stars>=2&&st.lvl<=d&&d<10){st.lvl=d+1;notes.push(`${GAMES[id].name}: livello ${st.lvl} sbloccato in palestra`)}
-  if(mode.type==='camp'){const old=S.camp[mode.key]||0;if(stars>old){xp+=(stars-old)*10;S.camp[mode.key]=stars;dy.st+=stars-old;if(!old){dy.p++;S.packs++;notes.push('Prova nuova superata: +1 bustina di figurine')}}
+  if(mode.type==='camp'){if(stars)delete S.fail[mode.key];else if(!S.camp[mode.key])S.fail[mode.key]=++S.failN;
+    const old=S.camp[mode.key]||0;if(stars>old){xp+=(stars-old)*10;S.camp[mode.key]=stars;dy.st+=stars-old;if(!old){dy.p++;S.packs++;notes.push('Prova nuova superata: +1 bustina di figurine')}}
     if(!old&&stars&&cPassed(mode.c)===needEx(mode.c)&&!S.exams[mode.c])notes.push(`Hai superato ${needEx(mode.c)} prove: l’esame della classe ${mode.c} è aperto`)}
   if(mode.type==='daily'){daily();const dn=S.daily.done;if(stars>0&&(dn[mode.idx]==null||stars>dn[mode.idx]))dn[mode.idx]=stars;
     if(dn.every(x=>x!=null)&&!S.daily.bonus){S.daily.bonus=true;xp+=40;dy.ch=1;S.packs+=2;const t=today();if(S.lastDay!==t){S.streak=S.lastDay===yesterday()?S.streak+1:1;S.lastDay=t;S.best=Math.max(S.best,S.streak)}
@@ -2899,7 +2903,8 @@ const extras=(notes,nb)=>[notes.length?h('ul',{class:'notes'},notes.map(n=>h('li
 function showResult(id,d,mode,stars,msg,xp,notes,nb){
   const B=(t,f,p)=>h('button',{class:'btn'+(p?' primary':''),onclick:f},t),btns=[],retry=()=>startGame(id,d,mode);
   if(mode.type==='camp'){const nx=nextProva(mode.c);
-    if(stars&&nx)btns.push(B('Prova successiva',()=>startCamp(mode.c,nx),1));btns.push(B(stars?'Rigioca':'Riprova',retry,!stars),B('Alla classe',()=>{VIEWC=mode.c;show('path')},stars&&!nx))}
+    if(stars&&nx)btns.push(B('Prova successiva',()=>startCamp(mode.c,nx),1));btns.push(B(stars?'Rigioca':'Riprova',retry,!stars));
+    if(!stars&&nx&&nx!==id)btns.push(B('Passa a un’altra prova',()=>startCamp(mode.c,nx)));btns.push(B('Alla classe',()=>{VIEWC=mode.c;show('path')},stars&&!nx))}
   else if(mode.type==='free'){if(G(id).lvl>d)btns.push(B('Livello '+(d+1),()=>startGame(id,d+1,mode),1));btns.push(B('Ancora',retry,G(id).lvl<=d),B('Alla palestra',()=>show('gym')))}
   else if(mode.type==='daily'){const D=daily(),nx=D.done.findIndex(x=>x==null);
     if(!stars)btns.push(B('Riprova',retry,1));else if(nx>=0)btns.push(B('Prossima sfida',()=>startDaily(nx),1));btns.push(B('Torna a oggi',()=>show('home'),stars&&nx<0))}
